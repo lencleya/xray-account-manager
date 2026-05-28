@@ -1,6 +1,6 @@
 ﻿#!/bin/bash
 
-VERSION="0.54"
+VERSION="0.56"
 CONFIG_DIR="/usr/local/etc/xray"
 CONFIG="/usr/local/etc/xray/config.json"
 KEY_FILE="/usr/local/etc/xray/reality.key"
@@ -15,10 +15,12 @@ PORT=443
 SNI_LIST=(
 		"api.avito.ru"
 		"apple.com"
+		"www.cloudflare.com"
+		"dl.google.com"
 		"eh.vk.com"
 		"github.com"
 		"m.vk.ru"
-		"microsoft.com"
+		"www.microsoft.com"
 		"ozon.ru"
 		"wb.ru"
 		"www.twitch.tv"
@@ -26,6 +28,12 @@ SNI_LIST=(
 		"ya.ru"
 		"sun6-21.userapi.com"
 		"cloudcdn-m9-12.cdn.yandex.net"		
+)
+FINGERPRINT_LIST=(
+		"chrome"
+		"firefox"
+		"safari "
+		"edge"
 )
 
 GREEN='\033[0;32m'
@@ -199,9 +207,6 @@ gen_keys_and_config() {
         error_exit "Не удалось сгенерировать ключи"
     fi
 	
-	# случайный выбор
-    #SNI=${SNI_LIST[$RANDOM % ${#SNI_LIST[@]}]}
-	
 	echo ""
 	echo "Выберите SNI для Reality:"
 	COLUMNS=1
@@ -215,12 +220,28 @@ gen_keys_and_config() {
 		fi
 	done
 	
+	clear
+	
+	echo ""
+	echo "Выберите Fingerprint для Reality:"
+	COLUMNS=1
+	PS3="Выберите браузер: "
+	select FINGERPRINT in "${FINGERPRINT_LIST[@]}"; do
+		if [[ -n "$FINGERPRINT" ]]; then
+			echo "Выбрано: $FINGERPRINT"
+			break
+		else
+			echo "Неверный выбор, попробуйте снова"
+		fi
+	done
+	
     SHORT_ID=$(openssl rand -hex 4)
 
     cat > "$KEY_FILE" <<EOF
 PRIVATE_KEY=$PRIVATE_KEY
 PUBLIC_KEY=$PUBLIC_KEY
 SNI=$SNI
+FINGERPRINT=$FINGERPRINT
 SHORT_ID=$SHORT_ID
 EOF
 
@@ -271,7 +292,8 @@ EOF
           "xver": 0,
           "serverNames": ["${SNI}"],
           "privateKey": "${PRIVATE_KEY}",
-          "shortIds": ["${SHORT_ID}"]
+          "shortIds": ["${SHORT_ID}"],
+		  "fingerprint": "${FINGERPRINT}"
         }
       },
       "tag": "vless-in"
@@ -490,7 +512,7 @@ add_client() {
     tmp=$(mktemp)
 
     jq --arg id "$uuid" --arg name "$name" \
-        '.inbounds[0].settings.clients += [{"id": $id, "flow": "xtls-rprx-vision", "email": $name}]' \
+        '.inbounds[0].settings.clients += [{"id": $id, "flow": "", "email": $name}]' \
         "$CONFIG" > "$tmp" && mv "$tmp" "$CONFIG"
 
     chmod 644 "$CONFIG"
@@ -599,8 +621,8 @@ generate_link() {
     server_ip=$(get_server_ip)
 
     local link
-    link="vless://${uuid}@${server_ip}:${PORT}?type=tcp&security=reality&pbk=${PUBLIC_KEY}&fp=chrome&sni=${SNI}&sid=${SHORT_ID}&flow=xtls-rprx-vision#${name}"
-
+    link="vless://${uuid}@${server_ip}:${PORT}?type=tcp&security=reality&pbk=${PUBLIC_KEY}&fp=FINGERPRINT&sni=${SNI}&sid=${SHORT_ID}#${name}"
+	
     generate_qr "$link"
 
     echo "Ссылка для подключения без правил роутинга (все подключения идут через vpn):"
@@ -735,6 +757,7 @@ generate_client_config() {
       },
       "sniffing": {
         "enabled": true,
+		"routeOnly": true,
         "destOverride": ["http", "tls", "quic"]
       }
     }
@@ -750,7 +773,7 @@ generate_client_config() {
             "users": [
               {
                 "id": "${uuid}",
-                "flow": "xtls-rprx-vision",
+                "flow": "",
                 "encryption": "none"
               }
             ]
@@ -959,7 +982,10 @@ generate_client_config() {
 						"173.252.96.0/19",
 						"179.60.192.0/22",
 						"185.60.216.0/22",
-						"204.15.20.0/22"
+						"204.15.20.0/22",
+						
+						"13.249.8.0/24",
+                        "54.194.106.0/24"
 			
 				],
 				"outboundTag": "proxy"
