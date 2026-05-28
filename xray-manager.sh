@@ -29,10 +29,11 @@ SNI_LIST=(
 		"sun6-21.userapi.com"
 		"cloudcdn-m9-12.cdn.yandex.net"		
 )
+
 FINGERPRINT_LIST=(
 		"chrome"
 		"firefox"
-		"safari "
+		"safari"
 		"edge"
 )
 
@@ -621,7 +622,7 @@ generate_link() {
     server_ip=$(get_server_ip)
 
     local link
-    link="vless://${uuid}@${server_ip}:${PORT}?type=tcp&security=reality&pbk=${PUBLIC_KEY}&fp=FINGERPRINT&sni=${SNI}&sid=${SHORT_ID}#${name}"
+    link="vless://${uuid}@${server_ip}:${PORT}?type=tcp&security=reality&pbk=${PUBLIC_KEY}&fp=${FINGERPRINT}&sni=${SNI}&sid=${SHORT_ID}#${name}"
 	
     generate_qr "$link"
 
@@ -786,7 +787,9 @@ generate_client_config() {
         "realitySettings": {
           "serverName": "${SNI}",
           "publicKey": "${PUBLIC_KEY}",
-          "shortId": "${SHORT_ID}"
+          "shortId": "${SHORT_ID}",
+		  "fingerprint": "${FINGERPRINT}",
+		   "spiderX": "/"
         }
       },
       "tag": "proxy"
