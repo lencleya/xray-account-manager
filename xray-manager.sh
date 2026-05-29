@@ -13,10 +13,10 @@ TELEGRAM_CONFIG="/usr/local/etc/xray/telegram.conf"
 PORT=443
 
 SNI_LIST=(
+        "dl.google.com"		
 		"api.avito.ru"
 		"apple.com"
-		"www.cloudflare.com"
-		"dl.google.com"
+		"www.cloudflare.com"		
 		"eh.vk.com"
 		"github.com"
 		"m.vk.ru"
@@ -31,10 +31,10 @@ SNI_LIST=(
 )
 
 FINGERPRINT_LIST=(
-		"chrome"
 		"firefox"
 		"safari"
 		"edge"
+		"chrome"
 )
 
 GREEN='\033[0;32m'
@@ -288,13 +288,12 @@ EOF
         "network": "tcp",
         "security": "reality",
         "realitySettings": {
-          "show": false,
+          "show": true,
           "dest": "${SNI}:${PORT}",
           "xver": 0,
           "serverNames": ["${SNI}"],
           "privateKey": "${PRIVATE_KEY}",
-          "shortIds": ["${SHORT_ID}"],
-		  "fingerprint": "${FINGERPRINT}"
+          "shortIds": ["${SHORT_ID}"]
         }
       },
       "tag": "vless-in"
@@ -512,9 +511,8 @@ add_client() {
     local tmp
     tmp=$(mktemp)
 
-    jq --arg id "$uuid" --arg name "$name" \
-        '.inbounds[0].settings.clients += [{"id": $id, "flow": "", "email": $name}]' \
-        "$CONFIG" > "$tmp" && mv "$tmp" "$CONFIG"
+    #jq --arg id "$uuid" --arg name "$name" '.inbounds[0].settings.clients += [{"id": $id, "flow": "", "email": $name}]' "$CONFIG" > "$tmp" && mv "$tmp" "$CONFIG"
+    jq --arg id "$uuid" --arg name "$name" '.inbounds[0].settings.clients += [{"id": $id, "email": $name}]' "$CONFIG" > "$tmp" && mv "$tmp" "$CONFIG"
 
     chmod 644 "$CONFIG"
 
@@ -759,7 +757,7 @@ generate_client_config() {
       "sniffing": {
         "enabled": true,
 		"routeOnly": true,
-        "destOverride": ["http", "tls", "quic"]
+        "destOverride": ["http", "tls"]
       }
     }
   ],
@@ -773,8 +771,7 @@ generate_client_config() {
             "port": ${PORT},
             "users": [
               {
-                "id": "${uuid}",
-                "flow": "",
+                "id": "${uuid}",                
                 "encryption": "none"
               }
             ]
@@ -788,8 +785,7 @@ generate_client_config() {
           "serverName": "${SNI}",
           "publicKey": "${PUBLIC_KEY}",
           "shortId": "${SHORT_ID}",
-		  "fingerprint": "${FINGERPRINT}",
-		   "spiderX": "/"
+		  "fingerprint": "${FINGERPRINT}"
         }
       },
       "tag": "proxy"
@@ -804,131 +800,131 @@ generate_client_config() {
       {
         "type": "field",
         "domain": [
-                    "domain:2ip.io",
-                    "domain:speedtest.net",
-					"cloudflare.com",
-					
-                    "domain:cdninstagram.com",
-                    "domain:chatgpt.com",
-                    "domain:fbcdn.net",
-                    "domain:ggpht.com",
-                    "domain:googlevideo.com",
-                    "domain:gvt1.com",
-                    "domain:ig.me",
-                    "domain:instagram.com",
-                    "domain:openai.com",
-					
-                    "domain:remotedesktop.google.com",
-					"domain:googleapis.com",
-					"domain:gstatic.com",
-					"domain:chromoting.com",
-                    
-                    "domain:tiktok.com",
-                    "domain:tiktokcdn.com",
-                    "domain:tiktokv.com",
-                    "domain:tiktokcdn-us.com",
-                    "domain:byteoversea.com",
-                    "domain:tiktokcdn-in.com",
-                    "domain:tlivecdn.com",
-                    "domain:ttlivecdn.com",
-                    "domain:muscdn.com",
-                    "domain:tik-tokapi.com",
-                    "domain:ttoversea.net",
-                    "domain:ttoverseaus.net",
-                    "domain:ibytedtos.com",
-                    "domain:ipstatp.com",
-                    "domain:musical.ly",
-                    "domain:tiktokcdn-eu.com",
-                    "domain:tiktokd.net",
-                    "domain:tiktokd.org",
-                    "domain:tiktokv.us",
-                    "domain:tiktokw.us",
-                    "domain:ttwstatic.com",
-                    "domain:tiktokv.eu",
-                    "domain:soundcloud.com",
-                    "domain:soundcloud.cloud",
-                    "domain:wide-youtube.l.google.com",
-                    "domain:youtu.be",
-                    "domain:youtube-nocookie.com",
-                    "domain:youtube-ui.l.google.com",
-                    "domain:youtube.com",
-                    "domain:yt-video-upload.l.google.com",
-                    "domain:yt.be",
-                    "domain:ytimg.com",
+						"domain:2ip.io",
+						"domain:speedtest.net",
+						"domain:cloudflare.com",
 
-					"domain:t.me",
-					"domain:tg.dev",
-					"domain:tg.org",
-					"domain:tx.me",
-					"domain:teleg.xyz",
-					"domain:telegram.ai",
-					"domain:telegram.asia",
-					"domain:telegram.biz",
-					"domain:telegram.cloud",
-					"domain:telegram.cn",
-					"domain:telegram.co",
-					"domain:telegram.com",
-					"domain:telegram.de",
-					"domain:telegram.dev",
-					"domain:telegram.dog",
-					"domain:telegram.eu",
-					"domain:telegram.fr",
-					"domain:telegram.host",
-					"domain:telegram.in",
-					"domain:telegram.info",
-					"domain:telegram.io",
-					"domain:telegram.jp",
-					"domain:telegram.me",
-					"domain:telegram.net",
-					"domain:telegram.org",
-					"domain:telegram.qa",
-					"domain:telegram.ru",
-					"domain:telegram.services",
-					"domain:telegram.solutions",
-					"domain:telegram.space",
-					"domain:telegram.team",
-					"domain:telegram.tech",
-					"domain:telegram.uk",
-					"domain:telegram.us",
-					"domain:telegram.website",
-					"domain:telegram.xyz",
-					"domain:telegramapp.org",
-					"domain:telegra.ph",
-					"domain:telesco.pe",
-					"domain:nicegram.app",
-					"domain:telegramdownload.com",
-					"domain:cdn-telegram.org",
-					"domain:comments.app",
-					"domain:contest.com",
-					"domain:fragment.com",
-					"domain:graph.org",
-					"domain:quiz.directory",
-					"domain:tdesktop.com",
-					"domain:telega.one",
-					"domain:telegram-cdn.org",
-					"domain:usercontent.dev",
-					"domain:tgram.org",
-					"domain:torg.org", 
+						"domain:cdninstagram.com",
+						"domain:chatgpt.com",
+						"domain:fbcdn.net",
+						"domain:ggpht.com",
+						"domain:googlevideo.com",
+						"domain:gvt1.com",
+						"domain:ig.me",
+						"domain:instagram.com",
+						"domain:openai.com",
 
-					"domain:wa.me",
-					"domain:wl.co",
-					"domain:whatsappbrand.com",
-					"domain:whatsapp.net",
-					"domain:whatsapp.com",					
-					"domain:whatsapp.cc",
-					"domain:whatsapp.org",
-					"domain:whatsapp-plus.info",
-					"domain:whatsapp-plus.me",
-					"domain:whatsapp.tv",
-					"domain:whatsapp-plus.net",
-					"domain:whatsapp.info",                    
-					
-					"domain:imo.im", 
-					"domain:imoim.net",
-					"domain:kzhi.tech",
-					
-					"domain:aistudio.google.com",
-                    "domain:gemini.google.com"
+						"domain:remotedesktop.google.com",
+						"domain:googleapis.com",
+						"domain:gstatic.com",
+						"domain:chromoting.com",
+
+						"domain:tiktok.com",
+						"domain:tiktokcdn.com",
+						"domain:tiktokv.com",
+						"domain:tiktokcdn-us.com",
+						"domain:byteoversea.com",
+						"domain:tiktokcdn-in.com",
+						"domain:tlivecdn.com",
+						"domain:ttlivecdn.com",
+						"domain:muscdn.com",
+						"domain:tik-tokapi.com",
+						"domain:ttoversea.net",
+						"domain:ttoverseaus.net",
+						"domain:ibytedtos.com",
+						"domain:ipstatp.com",
+						"domain:musical.ly",
+						"domain:tiktokcdn-eu.com",
+						"domain:tiktokd.net",
+						"domain:tiktokd.org",
+						"domain:tiktokv.us",
+						"domain:tiktokw.us",
+						"domain:ttwstatic.com",
+						"domain:tiktokv.eu",
+						"domain:soundcloud.com",
+						"domain:soundcloud.cloud",
+						"domain:wide-youtube.l.google.com",
+						"domain:youtu.be",
+						"domain:youtube-nocookie.com",
+						"domain:youtube-ui.l.google.com",
+						"domain:youtube.com",
+						"domain:yt-video-upload.l.google.com",
+						"domain:yt.be",
+						"domain:ytimg.com",
+
+						"domain:t.me",
+						"domain:tg.dev",
+						"domain:tg.org",
+						"domain:tx.me",
+						"domain:teleg.xyz",
+						"domain:telegram.ai",
+						"domain:telegram.asia",
+						"domain:telegram.biz",
+						"domain:telegram.cloud",
+						"domain:telegram.cn",
+						"domain:telegram.co",
+						"domain:telegram.com",
+						"domain:telegram.de",
+						"domain:telegram.dev",
+						"domain:telegram.dog",
+						"domain:telegram.eu",
+						"domain:telegram.fr",
+						"domain:telegram.host",
+						"domain:telegram.in",
+						"domain:telegram.info",
+						"domain:telegram.io",
+						"domain:telegram.jp",
+						"domain:telegram.me",
+						"domain:telegram.net",
+						"domain:telegram.org",
+						"domain:telegram.qa",
+						"domain:telegram.ru",
+						"domain:telegram.services",
+						"domain:telegram.solutions",
+						"domain:telegram.space",
+						"domain:telegram.team",
+						"domain:telegram.tech",
+						"domain:telegram.uk",
+						"domain:telegram.us",
+						"domain:telegram.website",
+						"domain:telegram.xyz",
+						"domain:telegramapp.org",
+						"domain:telegra.ph",
+						"domain:telesco.pe",
+						"domain:nicegram.app",
+						"domain:telegramdownload.com",
+						"domain:cdn-telegram.org",
+						"domain:comments.app",
+						"domain:contest.com",
+						"domain:fragment.com",
+						"domain:graph.org",
+						"domain:quiz.directory",
+						"domain:tdesktop.com",
+						"domain:telega.one",
+						"domain:telegram-cdn.org",
+						"domain:usercontent.dev",
+						"domain:tgram.org",
+						"domain:torg.org", 
+
+						"domain:wa.me",
+						"domain:wl.co",
+						"domain:whatsappbrand.com",
+						"domain:whatsapp.net",
+						"domain:whatsapp.com",					
+						"domain:whatsapp.cc",
+						"domain:whatsapp.org",
+						"domain:whatsapp-plus.info",
+						"domain:whatsapp-plus.me",
+						"domain:whatsapp.tv",
+						"domain:whatsapp-plus.net",
+						"domain:whatsapp.info",                    
+
+						"domain:imo.im", 
+						"domain:imoim.net",
+						"domain:kzhi.tech",
+
+						"domain:aistudio.google.com",
+						"domain:gemini.google.com"
                     
         ],
         "outboundTag": "proxy"
@@ -986,9 +982,9 @@ generate_client_config() {
 						"179.60.192.0/22",
 						"185.60.216.0/22",
 						"204.15.20.0/22",
-						
+
 						"13.249.8.0/24",
-                        "54.194.106.0/24"
+						"54.194.106.0/24"
 			
 				],
 				"outboundTag": "proxy"
