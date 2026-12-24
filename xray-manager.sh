@@ -1085,6 +1085,13 @@ generate_client_config() {
 
     local uuid="$1"
     local name="$2"
+    local mode="${3:-masked}"
+    local tmp
+
+    case "$mode" in
+        masked|plain) ;;
+        *) error_exit "Режим профиля должен быть masked или plain" ;;
+    esac
 
     local server_ip
     server_ip=$(get_server_ip)
@@ -1407,12 +1414,26 @@ generate_client_config() {
 }
 EOF
 
+    if [ "$mode" = "plain" ]; then
+        require_cmd jq
+        tmp=$(mktemp "${file}.tmp.XXXXXX") || error_exit "Не удалось создать временный профиль"
+        if ! jq 'del(.outbounds[] | select(.tag == "proxy").streamSettings.finalmask)' "$file" > "$tmp"; then
+            rm -f "$tmp"
+            error_exit "Не удалось отключить finalmask в профиле"
+        fi
+        mv -f "$tmp" "$file" || {
+            rm -f "$tmp"
+            error_exit "Не удалось сохранить профиль без finalmask"
+        }
+    fi
+
     echo -e "${GREEN}✓ Конфиг клиента сохранён: $file${NC}"
 }
 
 regenerate_client_config() {
     local name="${1:-}"
     local uuid
+    local mode="${2:-}"
 
     check_config
     check_keys
@@ -1423,11 +1444,16 @@ regenerate_client_config() {
     fi
     [ -n "$name" ] || error_exit "Имя пользователя не может быть пустым"
 
+    if [ -z "$mode" ]; then
+        read -r -p "Режим профиля [masked/plain, по умолчанию masked]: " mode
+        mode="${mode:-masked}"
+    fi
+
     uuid=$(get_uuid_by_name "$name")
     [ -n "$uuid" ] && [ "$uuid" != "null" ] || error_exit "Пользователь '$name' не найден"
 
-    generate_client_config "$uuid" "$name"
-    echo -e "${GREEN}✓ Профиль пользователя обновлён с IPv4-адресом${NC}"
+    generate_client_config "$uuid" "$name" "$mode"
+    echo -e "${GREEN}✓ Профиль пользователя обновлён в режиме $mode${NC}"
 }
 
 # =========================
@@ -1778,7 +1804,7 @@ case "${1:-}" in
         ;;
     regenerate)
         require_client_role >/dev/null || exit 1
-        regenerate_client_config "${2:-}"
+        regenerate_client_config "${2:-}" "${3:-}"
         ;;
     send-telegram)
         require_client_role >/dev/null || exit 1
@@ -1794,6 +1820,6 @@ case "${1:-}" in
         show_menu
         ;;
     *)
-        echo "Использование: $0 [init [standalone|entry|exit]|add <name>|list|remove <uuid>|link <uuid> <name>|qr-link|config <name>|regenerate <name>|send-telegram <name>|restart|stat]"
+        echo "Использование: $0 [init [standalone|entry|exit]|add <name>|list|remove <uuid>|link <uuid> <name>|qr-link|config <name>|regenerate <name> [masked|plain]|send-telegram <name>|restart|stat]"
         ;;
 esac
