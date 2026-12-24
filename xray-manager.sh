@@ -206,6 +206,12 @@ check_config() {
     fi
 }
 
+is_empty_xray_config() {
+    [ -f "$CONFIG" ] || return 1
+    require_cmd jq
+    jq -e 'type == "object" and (keys | length == 0)' "$CONFIG" >/dev/null 2>&1
+}
+
 validate_server_role() {
     case "${1:-}" in
         standalone|entry|exit) return 0 ;;
@@ -522,7 +528,8 @@ gen_keys_and_config() {
 	
 	
 
-	if [ -f "$KEY_FILE" ] || [ -f "$STATE_FILE" ] || [ -f "$CONFIG" ]; then
+	if [ -f "$KEY_FILE" ] || [ -f "$STATE_FILE" ] || \
+        { [ -f "$CONFIG" ] && ! is_empty_xray_config; }; then
         echo -e "${RED}xray уже инициализирован, файл конфигурации и файл ключей расположен ${CONFIG_DIR}${NC}"
         echo -e "${YELLOW}Для повторной инициализации требуется явное удаление состояния и конфигурации:${NC}"
         echo "$CONFIG"
