@@ -311,9 +311,18 @@ validate_server_links_file() {
     local file="$1"
 
     jq -e '
-        .schema_version == 1 and
-        (.links | type == "array") and
-        (all(.links[];
+        def outgoing($doc; $node):
+            [$doc.links[] | select(.source_server == $node) | .target_server];
+        def reaches($doc; $node; $target; $seen):
+            if $node == $target then true
+            elif ($seen | index($node)) != null then false
+            else any(outgoing($doc; $node)[]; reaches($doc; .; $target; ($seen + [$node])))
+            end;
+
+        . as $root |
+        ($root.schema_version == 1) and
+        ($root.links | type == "array") and
+        (all($root.links[];
             (.type == "entry-to-exit") and
             (.source_server | type == "string" and length > 0) and
             (.target_server | type == "string" and length > 0) and
@@ -321,14 +330,11 @@ validate_server_links_file() {
             (.remote_port | type == "number" and . > 0 and . < 65536) and
             (.remote_uuid | type == "string" and length > 0)
         )) and
-        (def outgoing($node): [.links[] | select(.source_server == $node) | .target_server];
-         def reaches($node; $target; $seen):
-            if $node == $target then true
-            elif ($seen | index($node)) != null then false
-            else any(outgoing($node)[]; reaches(.; $target; ($seen + [$node])))
-            end;
-         ([.links[] | .source_server] | unique) as $sources |
-         all($sources[]; . as $source | all(outgoing($source)[]; reaches(.; $source; [$source]) | not)))
+        ([$root.links[] | .source_server] | unique) as $sources |
+        all($sources[];
+            . as $source |
+            all(outgoing($root; $source)[]; (reaches($root; .; $source; [$source]) | not))
+        )
     ' "$file" >/dev/null 2>&1
 }
 
