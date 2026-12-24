@@ -285,6 +285,142 @@ initialize_server_links() {
     }
 }
 
+save_server_link() {
+    local link_type="$1"
+    local remote_address="$2"
+    local remote_port="$3"
+    local remote_uuid="$4"
+    local remote_public_key="$5"
+    local remote_short_id="$6"
+    local remote_server_name="$7"
+    local remote_fingerprint="$8"
+    local tmp
+
+    initialize_server_links
+    tmp=$(mktemp "${SERVER_LINKS_FILE}.tmp.XXXXXX") || error_exit "Не удалось создать временный файл связи"
+    if ! jq \
+        --arg link_type "$link_type" \
+        --arg remote_address "$remote_address" \
+        --argjson remote_port "$remote_port" \
+        --arg remote_uuid "$remote_uuid" \
+        --arg remote_public_key "$remote_public_key" \
+        --arg remote_short_id "$remote_short_id" \
+        --arg remote_server_name "$remote_server_name" \
+        --arg remote_fingerprint "$remote_fingerprint" \
+        '.links = [ {
+            type: $link_type,
+            remote_address: $remote_address,
+            remote_port: $remote_port,
+            remote_uuid: $remote_uuid,
+            remote_public_key: $remote_public_key,
+            remote_short_id: $remote_short_id,
+            remote_server_name: $remote_server_name,
+            remote_fingerprint: $remote_fingerprint
+        } ]' "$SERVER_LINKS_FILE" > "$tmp"; then
+        rm -f "$tmp"
+        error_exit "Не удалось сформировать связь между серверами"
+    fi
+    chmod 600 "$tmp"
+    mv -f "$tmp" "$SERVER_LINKS_FILE" || {
+        rm -f "$tmp"
+        error_exit "Не удалось сохранить связь между серверами"
+    }
+}
+
+configure_entry_role() {
+    local remote_address remote_port remote_uuid remote_public_key
+    local remote_short_id remote_server_name remote_fingerprint
+    local tmp
+
+    echo "Настройка связи Entry → Exit:"
+    read -r -p "Адрес Exit: " remote_address
+    read -r -p "Порт Exit [443]: " remote_port
+    remote_port="${remote_port:-443}"
+    read -r -p "UUID служебной связи: " remote_uuid
+    read -r -p "PublicKey Exit: " remote_public_key
+    read -r -p "ShortId Exit: " remote_short_id
+    read -r -p "SNI Exit [dl.google.com]: " remote_server_name
+    remote_server_name="${remote_server_name:-dl.google.com}"
+    read -r -p "Fingerprint Exit [chrome]: " remote_fingerprint
+    remote_fingerprint="${remote_fingerprint:-chrome}"
+
+    [ -n "$remote_address" ] || error_exit "Адрес Exit не может быть пустым"
+    [ -n "$remote_uuid" ] || error_exit "UUID служебной связи не может быть пустым"
+    [ -n "$remote_public_key" ] || error_exit "PublicKey Exit не может быть пустым"
+    [ -n "$remote_short_id" ] || error_exit "ShortId Exit не может быть пустым"
+    [[ "$remote_port" =~ ^[0-9]+$ ]] || error_exit "Порт Exit должен быть числом"
+
+    tmp=$(mktemp "${CONFIG}.tmp.XXXXXX") || error_exit "Не удалось создать временный конфиг Entry"
+    if ! jq \
+        --arg address "$remote_address" \
+        --argjson port "$remote_port" \
+        --arg id "$remote_uuid" \
+        --arg public_key "$remote_public_key" \
+        --arg short_id "$remote_short_id" \
+        --arg server_name "$remote_server_name" \
+        --arg fingerprint "$remote_fingerprint" \
+        '.inbounds[0].streamSettings.network = "raw" |
+         .outbounds += [{
+            tag: "to-foreign",
+            protocol: "vless",
+            settings: { address: $address, port: $port, id: $id, encryption: "none", flow: "xtls-rprx-vision" },
+            streamSettings: {
+                network: "raw",
+                security: "reality",
+                realitySettings: {
+                    fingerprint: $fingerprint,
+                    serverName: $server_name,
+                    publicKey: $public_key,
+                    shortId: $short_id,
+                    spiderX: "/"
+                }
+            }
+         }] |
+         .routing.rules += [{type: "field", network: "tcp,udp", outboundTag: "to-foreign"}]' "$CONFIG" > "$tmp"; then
+        rm -f "$tmp"
+        error_exit "Не удалось сформировать конфигурацию Entry"
+    fi
+    mv -f "$tmp" "$CONFIG" || {
+        rm -f "$tmp"
+        error_exit "Не удалось сохранить конфигурацию Entry"
+    }
+    save_server_link "entry-to-exit" "$remote_address" "$remote_port" "$remote_uuid" \
+        "$remote_public_key" "$remote_short_id" "$remote_server_name" "$remote_fingerprint"
+}
+
+configure_exit_role() {
+    local peer_uuid
+    local tmp
+
+    echo "Настройка входящей связи Entry → Exit:"
+    read -r -p "UUID служебной связи Entry: " peer_uuid
+    [ -n "$peer_uuid" ] || error_exit "UUID служебной связи не может быть пустым"
+
+    tmp=$(mktemp "${CONFIG}.tmp.XXXXXX") || error_exit "Не удалось создать временный конфиг Exit"
+    if ! jq --arg id "$peer_uuid" \
+        '.inbounds[0].streamSettings.network = "raw" |
+         .inbounds[0].settings.clients += [{id: $id, flow: "xtls-rprx-vision", email: "__server_link__entry"}]' \
+        "$CONFIG" > "$tmp"; then
+        rm -f "$tmp"
+        error_exit "Не удалось сформировать конфигурацию Exit"
+    fi
+    mv -f "$tmp" "$CONFIG" || {
+        rm -f "$tmp"
+        error_exit "Не удалось сохранить конфигурацию Exit"
+    }
+    initialize_server_links
+    save_server_link "entry-to-exit" "" 0 "$peer_uuid" "" "" "" ""
+}
+
+configure_role() {
+    case "$1" in
+        standalone) ;;
+        entry) configure_entry_role ;;
+        exit) configure_exit_role ;;
+        *) error_exit "Неизвестная роль сервера: $1" ;;
+    esac
+}
+
 # =========================
 # Init / Keys
 # =========================
@@ -454,6 +590,8 @@ EOF
   }
 }
 EOF
+
+    configure_role "$role"
     restart_xray
 
     save_manager_state "$role" "$server_name"
@@ -469,21 +607,21 @@ EOF
 
 client_exists_by_name() {
     local name="$1"
-    jq -e --arg name "$name" '.inbounds[0].settings.clients[]? | select(.email == $name)' "$CONFIG" >/dev/null 2>&1
+    jq -e --arg name "$name" '.inbounds[0].settings.clients[]? | select((.email // "") | startswith("__server_link__") | not) | select(.email == $name)' "$CONFIG" >/dev/null 2>&1
 }
 
 get_name_by_uuid() {
     local uuid="$1"
-    jq -r --arg id "$uuid" '.inbounds[0].settings.clients[]? | select(.id==$id) | .email' "$CONFIG"
+    jq -r --arg id "$uuid" '.inbounds[0].settings.clients[]? | select((.email // "") | startswith("__server_link__") | not) | select(.id==$id) | .email' "$CONFIG"
 }
 
 get_uuid_by_name() {
     local name="$1"
-    jq -r --arg name "$name" '.inbounds[0].settings.clients[]? | select(.email==$name) | .id' "$CONFIG"
+    jq -r --arg name "$name" '.inbounds[0].settings.clients[]? | select((.email // "") | startswith("__server_link__") | not) | select(.email==$name) | .id' "$CONFIG"
 }
 
 list_clients() {
-    jq -r '.inbounds[0].settings.clients[]? | "\(.email)\t\(.id)"' "$CONFIG"
+    jq -r '.inbounds[0].settings.clients[]? | select((.email // "") | startswith("__server_link__") | not) | "\(.email)\t\(.id)"' "$CONFIG"
 }
 
 list_clients_table() {
