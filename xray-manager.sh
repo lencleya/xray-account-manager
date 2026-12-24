@@ -396,7 +396,7 @@ configure_entry_role() {
     read -r -p "Адрес Exit: " remote_address
     read -r -p "Порт Exit [443]: " remote_port
     remote_port="${remote_port:-443}"
-    read -r -p "UUID служебной связи: " remote_uuid
+    read -r -p "UUID служебной связи (тот же, что показал Exit): " remote_uuid
     read -r -p "PublicKey Exit: " remote_public_key
     read -r -p "ShortId Exit: " remote_short_id
     read -r -p "SNI Exit [dl.google.com]: " remote_server_name
@@ -458,8 +458,12 @@ configure_exit_role() {
 
     echo "Настройка входящей связи Entry → Exit:"
     read -r -p "Имя Entry: " remote_node_name
-    read -r -p "UUID служебной связи Entry: " peer_uuid
-    [ -n "$peer_uuid" ] || error_exit "UUID служебной связи не может быть пустым"
+    read -r -p "UUID служебной связи Entry [Enter — сгенерировать]: " peer_uuid
+    if [ -z "$peer_uuid" ]; then
+        peer_uuid=$($XRAY_BIN uuid) || error_exit "Не удалось сгенерировать UUID служебной связи"
+        echo "Сгенерированный UUID служебной связи: $peer_uuid"
+        echo "Сохраните его и укажите тот же UUID при инициализации Entry."
+    fi
     [ -n "$remote_node_name" ] || error_exit "Имя Entry не может быть пустым"
 
     tmp=$(mktemp "${CONFIG}.tmp.XXXXXX") || error_exit "Не удалось создать временный конфиг Exit"
