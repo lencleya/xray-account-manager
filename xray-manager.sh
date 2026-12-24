@@ -1807,6 +1807,7 @@ show_menu() {
                 else
                     qr_link_menu ; pause
                 fi
+				;;
 			7) restart_xray ; pause ;;
 			8) [ -z "$role" ] && gen_keys_and_config ; pause ;;
 			9)
