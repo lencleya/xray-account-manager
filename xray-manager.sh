@@ -89,9 +89,20 @@ require_cmd() {
 
 get_server_ip() {
     local ip
-    ip=$(curl -s ifconfig.me 2>/dev/null || true)
-    if [ -z "$ip" ]; then
-        ip=$(hostname -I 2>/dev/null | awk '{print $1}')
+    ip=$(curl -4 -s --max-time 5 ifconfig.me 2>/dev/null || true)
+
+    if [[ ! "$ip" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
+        ip=$(ip -4 -o addr show scope global 2>/dev/null |
+            awk '{split($4, a, "/"); print a[1]; exit}')
+    fi
+
+    if [[ ! "$ip" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
+        ip=$(hostname -I 2>/dev/null | tr ' ' '\n' |
+            awk '/^([0-9]{1,3}\.){3}[0-9]{1,3}$/ {print; exit}')
+    fi
+
+    if [[ ! "$ip" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
+        error_exit "Не удалось определить IPv4-адрес сервера"
     fi
     echo "$ip"
 }
