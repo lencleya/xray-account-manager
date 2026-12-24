@@ -1055,7 +1055,9 @@ generate_client_config() {
 						"domain:kzhi.tech",
 
 						"domain:aistudio.google.com",
-						"domain:gemini.google.com"
+						"domain:gemini.google.com",
+                        "domain:opencode.ai",
+                        "domain:openrouter.ai"
                     
         ],
         "outboundTag": "proxy"
