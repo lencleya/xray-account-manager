@@ -1126,6 +1126,18 @@ generate_client_config() {
         "flow": "xtls-rprx-vision"
       },
       "streamSettings": {
+        "finalmask": {
+          "tcp": [
+            {
+              "type": "fragment",
+              "settings": {
+                "packets": "tlshello",
+                "length": "10-20",
+                "delay": "0"
+              }
+            }
+          ]
+        },
         "network": "raw",
         "security": "reality",
         "realitySettings": {
