@@ -1119,21 +1119,27 @@ generate_client_config() {
     {
       "protocol": "vless",
       "settings": {
-        "address": "${server_ip}",
-        "port": ${PORT},
-        "id": "${uuid}",
-        "encryption": "none",
-        "flow": "xtls-rprx-vision"
+        "vnext": [
+          {
+            "address": "${server_ip}",
+            "port": ${PORT},
+            "users": [
+              {
+                "id": "${uuid}",
+                "encryption": "none"
+              }
+            ]
+          }
+        ]
       },
       "streamSettings": {
-        "network": "raw",
+        "network": "tcp",
         "security": "reality",
         "realitySettings": {
           "serverName": "${SNI}",
-          "password": "${PUBLIC_KEY}",
+          "publicKey": "${PUBLIC_KEY}",
           "shortId": "${SHORT_ID}",
-          "fingerprint": "${FINGERPRINT}",
-          "spiderX": "/"
+          "fingerprint": "${FINGERPRINT}"
         }
       },
       "tag": "proxy"
