@@ -1463,6 +1463,46 @@ regenerate_client_config() {
     echo -e "${GREEN}✓ Профиль пользователя обновлён в режиме $mode${NC}"
 }
 
+show_entry_connection_settings() {
+    local role
+    local server_name
+    local service_uuid
+    local server_port
+
+    role=$(require_manager_role) || return 1
+    if [ "$role" != "exit" ]; then
+        echo -e "${RED}✗ Этот пункт доступен только на сервере с ролью exit${NC}" >&2
+        return 1
+    fi
+
+    check_keys
+    require_cmd jq
+
+    server_name=$(jq -r '.server_name' "$STATE_FILE")
+    service_uuid=$(jq -r --arg target "$server_name" \
+        '.links[]? | select(.type == "entry-to-exit" and .target_server == $target) | .remote_uuid' \
+        "$SERVER_LINKS_FILE" | head -n 1)
+    if [ -z "$service_uuid" ] || [ "$service_uuid" = "null" ]; then
+        echo -e "${RED}✗ UUID связи Entry → Exit не найден${NC}" >&2
+        return 1
+    fi
+
+    server_port=$(jq -r '.inbounds[0].port // 443' "$CONFIG" 2>/dev/null)
+
+    echo "Настройки для подключения Entry сервера"
+    echo ""
+    echo "IP:                  $(get_server_ip)"
+    echo "Port:                $server_port"
+    echo "UUID служебной связи: $service_uuid"
+    echo "PublicKey Exit:      $PUBLIC_KEY"
+    echo "ShortId Exit:        $SHORT_ID"
+    echo "SNI Exit:            $SNI"
+    echo "Fingerprint Exit:    $FINGERPRINT"
+    echo ""
+    echo "SNI должен совпадать с serverNames на Exit."
+    echo "Fingerprint используется на Entry; значение chrome можно оставить."
+}
+
 # =========================
 # Telegram
 # =========================
@@ -1739,6 +1779,7 @@ show_menu() {
                 echo "10) Перегенерировать профиль клиента"
             else
                 echo "4) Общая статистика"
+                echo "6) Настройки для подключения Entry сервера"
             fi
 		    echo "7) Перезапустить xray"
         fi
@@ -1761,8 +1802,11 @@ show_menu() {
                 [ "$role" = "standalone" ] || [ "$role" = "entry" ] || { echo -e "${RED}Недоступно для роли $role${NC}"; pause; continue; }
                 send_config_to_telegram ; pause ;;
 			6)
-                [ "$role" = "standalone" ] || [ "$role" = "entry" ] || { echo -e "${RED}Недоступно для роли $role${NC}"; pause; continue; }
-                qr_link_menu ; pause ;;
+                if [ "$role" = "exit" ]; then
+                    show_entry_connection_settings ; pause
+                else
+                    qr_link_menu ; pause
+                fi
 			7) restart_xray ; pause ;;
 			8) [ -z "$role" ] && gen_keys_and_config ; pause ;;
 			9)
@@ -1813,6 +1857,9 @@ case "${1:-}" in
         require_client_role >/dev/null || exit 1
         regenerate_client_config "${2:-}" "${3:-}"
         ;;
+    entry-settings)
+        show_entry_connection_settings
+        ;;
     send-telegram)
         require_client_role >/dev/null || exit 1
         send_config_to_telegram "${2:-}"
@@ -1827,6 +1874,6 @@ case "${1:-}" in
         show_menu
         ;;
     *)
-        echo "Использование: $0 [init [standalone|entry|exit]|add <name>|list|remove <uuid>|link <uuid> <name>|qr-link|config <name>|regenerate <name> [masked|plain]|send-telegram <name>|restart|stat]"
+        echo "Использование: $0 [init [standalone|entry|exit]|add <name>|list|remove <uuid>|link <uuid> <name>|qr-link|config <name>|regenerate <name> [masked|plain]|entry-settings|send-telegram <name>|restart|stat]"
         ;;
 esac
