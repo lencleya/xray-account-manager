@@ -1139,7 +1139,8 @@ generate_client_config() {
           "serverName": "${SNI}",
           "publicKey": "${PUBLIC_KEY}",
           "shortId": "${SHORT_ID}",
-          "fingerprint": "${FINGERPRINT}"
+          "fingerprint": "${FINGERPRINT}",
+          "spiderX": "/"
         }
       },
       "tag": "proxy"
