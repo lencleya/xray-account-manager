@@ -4,6 +4,8 @@ VERSION="0.57"
 CONFIG_DIR="/usr/local/etc/xray"
 CONFIG="/usr/local/etc/xray/config.json"
 KEY_FILE="/usr/local/etc/xray/reality.key"
+STATE_FILE="/usr/local/etc/xray/manager-state.json"
+SERVER_LINKS_FILE="/usr/local/etc/xray/server-links.json"
 XRAY_BIN="/usr/local/bin/xray"
 SERVICE="xray"
 CLIENT_DIR="/usr/local/etc/xray/clients"
@@ -171,23 +173,105 @@ check_config() {
     fi
 }
 
+validate_server_role() {
+    case "${1:-}" in
+        standalone|entry|exit) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+select_server_role() {
+    local role="${1:-}"
+
+    if [ -n "$role" ]; then
+        validate_server_role "$role" || error_exit "Неизвестная роль сервера: $role. Допустимы standalone, entry, exit"
+        echo "$role"
+        return 0
+    fi
+
+    echo "Выберите роль сервера:" >&2
+    echo "1) standalone — самостоятельный сервер" >&2
+    echo "2) entry      — входной сервер" >&2
+    echo "3) exit       — выходной сервер" >&2
+    read -r -p "Роль [1]: " role
+    role="${role:-1}"
+
+    case "$role" in
+        1) echo "standalone" ;;
+        2) echo "entry" ;;
+        3) echo "exit" ;;
+        standalone|entry|exit) echo "$role" ;;
+        *) error_exit "Неверная роль сервера: $role" ;;
+    esac
+}
+
+save_manager_state() {
+    local role="$1"
+    local server_name="$2"
+    local tmp
+
+    validate_server_role "$role" || error_exit "Неверная роль сервера: $role"
+    [ -n "$server_name" ] || error_exit "Имя сервера не может быть пустым"
+
+    mkdir -p "$CONFIG_DIR"
+    tmp=$(mktemp "${STATE_FILE}.tmp.XXXXXX") || error_exit "Не удалось создать временный файл состояния"
+    if ! jq -n --arg role "$role" --arg server_name "$server_name" \
+        '{schema_version: 1, role: $role, server_name: $server_name}' > "$tmp"; then
+        rm -f "$tmp"
+        error_exit "Не удалось сформировать состояние менеджера"
+    fi
+    chmod 600 "$tmp"
+    mv -f "$tmp" "$STATE_FILE" || {
+        rm -f "$tmp"
+        error_exit "Не удалось сохранить состояние менеджера"
+    }
+}
+
+initialize_server_links() {
+    local tmp
+
+    [ -f "$SERVER_LINKS_FILE" ] && return 0
+    tmp=$(mktemp "${SERVER_LINKS_FILE}.tmp.XXXXXX") || error_exit "Не удалось создать файл связей серверов"
+    if ! jq -n '{schema_version: 1, links: []}' > "$tmp"; then
+        rm -f "$tmp"
+        error_exit "Не удалось сформировать файл связей серверов"
+    fi
+    chmod 600 "$tmp"
+    mv -f "$tmp" "$SERVER_LINKS_FILE" || {
+        rm -f "$tmp"
+        error_exit "Не удалось сохранить файл связей серверов"
+    }
+}
+
 # =========================
 # Init / Keys
 # =========================
 
 gen_keys_and_config() {
     require_cmd "$XRAY_BIN"
+
+    local requested_role="${1:-}"
+    local role
+    local server_name
 	
 	
 
-    #if [ -f "$CONFIG" ] || [ -f "$KEY_FILE" ]; then
-	if [ -f "$KEY_FILE" ]; then
+	if [ -f "$KEY_FILE" ] || [ -f "$STATE_FILE" ] || [ -f "$CONFIG" ]; then
         echo -e "${RED}xray уже инициализирован, файл конфигурации и файл ключей расположен ${CONFIG_DIR}${NC}"
-        echo -e "${YELLOW}Для повторной инициализации, удалите файлы:${NC}"
+        echo -e "${YELLOW}Для повторной инициализации требуется явное удаление состояния и конфигурации:${NC}"
         echo "$CONFIG"
         echo "$KEY_FILE"
+        echo "$STATE_FILE"
         return 1
     fi
+
+    role=$(select_server_role "$requested_role") || return 1
+    read -r -p "Имя сервера [$(hostname)]: " server_name
+    server_name="${server_name:-$(hostname)}"
+
+	if ! validate_server_role "$role"; then
+	    error_exit "Неверная роль сервера: $role"
+	fi
 
     #mkdir -p "$CLIENT_DIR" "$CONFIG_DIR"
 	
@@ -329,6 +413,9 @@ EOF
 }
 EOF
     restart_xray
+
+    save_manager_state "$role" "$server_name"
+    initialize_server_links
     
 	chmod 644 "$CONFIG"
     echo -e "${GREEN}✓ Конфиг сохранён: $CONFIG${NC}"
@@ -1339,7 +1426,7 @@ show_menu() {
 
 case "${1:-}" in
     init)
-        gen_keys_and_config
+        gen_keys_and_config "${2:-}"
         ;;
     add)
         add_client "${2:-}"
@@ -1372,6 +1459,6 @@ case "${1:-}" in
         show_menu
         ;;
     *)
-        echo "Использование: $0 [init|add <name>|list|remove <uuid>|link <uuid> <name>|qr-link|config <name>|send-telegram <name>|restart|stat]"
+        echo "Использование: $0 [init [standalone|entry|exit]|add <name>|list|remove <uuid>|link <uuid> <name>|qr-link|config <name>|send-telegram <name>|restart|stat]"
         ;;
 esac
