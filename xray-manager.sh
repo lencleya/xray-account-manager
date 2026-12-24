@@ -1,6 +1,6 @@
 ﻿#!/bin/bash
 
-VERSION="0.57"
+VERSION="0.58"
 CONFIG_DIR="/usr/local/etc/xray"
 CONFIG="/usr/local/etc/xray/config.json"
 KEY_FILE="/usr/local/etc/xray/reality.key"
