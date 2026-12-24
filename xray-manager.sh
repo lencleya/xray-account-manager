@@ -1119,19 +1119,11 @@ generate_client_config() {
     {
       "protocol": "vless",
       "settings": {
-        "vnext": [
-          {
-            "address": "${server_ip}",
-            "port": ${PORT},
-            "users": [
-              {
-                "id": "${uuid}",
-                "encryption": "none",
-                "flow": "xtls-rprx-vision"
-              }
-            ]
-          }
-        ]
+        "address": "${server_ip}",
+        "port": ${PORT},
+        "id": "${uuid}",
+        "encryption": "none",
+        "flow": "xtls-rprx-vision"
       },
       "streamSettings": {
         "network": "raw",
