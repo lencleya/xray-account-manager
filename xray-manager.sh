@@ -1404,6 +1404,26 @@ EOF
     echo -e "${GREEN}✓ Конфиг клиента сохранён: $file${NC}"
 }
 
+regenerate_client_config() {
+    local name="${1:-}"
+    local uuid
+
+    check_config
+    check_keys
+    require_cmd jq
+
+    if [ -z "$name" ]; then
+        read -r -p "Введите имя пользователя: " name
+    fi
+    [ -n "$name" ] || error_exit "Имя пользователя не может быть пустым"
+
+    uuid=$(get_uuid_by_name "$name")
+    [ -n "$uuid" ] && [ "$uuid" != "null" ] || error_exit "Пользователь '$name' не найден"
+
+    generate_client_config "$uuid" "$name"
+    echo -e "${GREEN}✓ Профиль пользователя обновлён с IPv4-адресом${NC}"
+}
+
 # =========================
 # Telegram
 # =========================
@@ -1677,6 +1697,7 @@ show_menu() {
                 echo "5) Отправить конфиг в телеграм-бота"
 		        echo "6) Сгенерировать QR для подключения"
                 echo "9) Прописать telegram token и userid"
+                echo "10) Перегенерировать профиль клиента"
             else
                 echo "4) Общая статистика"
             fi
@@ -1708,6 +1729,9 @@ show_menu() {
 			9)
                 [ "$role" = "standalone" ] || [ "$role" = "entry" ] || { echo -e "${RED}Недоступно для роли $role${NC}"; pause; continue; }
                 add_telegram_tokens ; pause ;;
+			10)
+                [ "$role" = "standalone" ] || [ "$role" = "entry" ] || { echo -e "${RED}Недоступно для роли $role${NC}"; pause; continue; }
+                regenerate_client_config ; pause ;;
             0) exit 0 ;;
             *) echo -e "${RED}Неверный пункт меню${NC}" ; pause ;;
         esac
@@ -1746,6 +1770,10 @@ case "${1:-}" in
         require_client_role >/dev/null || exit 1
         show_user_config "${2:-}"
         ;;
+    regenerate)
+        require_client_role >/dev/null || exit 1
+        regenerate_client_config "${2:-}"
+        ;;
     send-telegram)
         require_client_role >/dev/null || exit 1
         send_config_to_telegram "${2:-}"
@@ -1760,6 +1788,6 @@ case "${1:-}" in
         show_menu
         ;;
     *)
-        echo "Использование: $0 [init [standalone|entry|exit]|add <name>|list|remove <uuid>|link <uuid> <name>|qr-link|config <name>|send-telegram <name>|restart|stat]"
+        echo "Использование: $0 [init [standalone|entry|exit]|add <name>|list|remove <uuid>|link <uuid> <name>|qr-link|config <name>|regenerate <name>|send-telegram <name>|restart|stat]"
         ;;
 esac
