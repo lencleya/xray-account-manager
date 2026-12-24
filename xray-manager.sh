@@ -147,6 +147,28 @@ restart_xray() {
     echo -e "${GREEN}✓ Xray работает${NC}"
 }
 
+confirm_apply_config() {
+    if [ "${XRAY_MANAGER_AUTO_APPLY:-0}" = "1" ]; then
+        restart_xray
+        return
+    fi
+
+    if [ ! -t 0 ]; then
+        echo -e "${YELLOW}Конфигурация сохранена, но не применена к Xray.${NC}"
+        echo "Для применения выполните: $0 restart"
+        return 0
+    fi
+
+    read -r -p "Применить конфигурацию и перезапустить Xray? [y/N]: " answer
+    case "$answer" in
+        [Yy]|[Yy][Ee][Ss]) restart_xray ;;
+        *)
+            echo -e "${YELLOW}Конфигурация сохранена без перезапуска Xray.${NC}"
+            echo "Для применения выполните: $0 restart"
+            ;;
+    esac
+}
+
 check_keys() {
     if [ ! -f "$KEY_FILE" ]; then
         error_exit "Файл ключей не найден. Запустите init"		
@@ -637,13 +659,12 @@ EOF
 EOF
 
     configure_role "$role" "$server_name"
-    restart_xray
-
     save_manager_state "$role" "$server_name"
     initialize_server_links
     
 	chmod 644 "$CONFIG"
     echo -e "${GREEN}✓ Конфиг сохранён: $CONFIG${NC}"
+    confirm_apply_config
 }
  
 # =========================
@@ -834,7 +855,7 @@ add_client() {
     echo ""
 
     generate_client_config "$uuid" "$name"
-    restart_xray
+    confirm_apply_config
 
     echo ""
     generate_link "$uuid" "$name"
@@ -901,7 +922,7 @@ remove_client_by_uuid() {
     fi
 
     chmod 644 "$CONFIG"
-    restart_xray
+    confirm_apply_config
 
     echo -e "${GREEN}✓ Пользователь удалён: $email${NC}"
 }
