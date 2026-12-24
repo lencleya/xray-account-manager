@@ -227,6 +227,48 @@ save_manager_state() {
     }
 }
 
+load_manager_state() {
+    local role
+
+    [ -f "$STATE_FILE" ] || return 1
+    require_cmd jq
+
+    if ! jq -e '
+        .schema_version == 1 and
+        (.role | type == "string" and ( . == "standalone" or . == "entry" or . == "exit" )) and
+        (.server_name | type == "string" and length > 0)
+    ' "$STATE_FILE" >/dev/null 2>&1; then
+        echo -e "${RED}✗ Некорректное состояние менеджера: $STATE_FILE${NC}" >&2
+        return 1
+    fi
+
+    role=$(jq -r '.role' "$STATE_FILE")
+    echo "$role"
+}
+
+require_manager_role() {
+    local role
+
+    role=$(load_manager_state) || {
+        echo -e "${RED}✗ Роль сервера не настроена. Выполните: $0 init${NC}" >&2
+        return 1
+    }
+    echo "$role"
+}
+
+require_client_role() {
+    local role
+
+    role=$(require_manager_role) || return 1
+    case "$role" in
+        standalone|entry) echo "$role" ;;
+        exit)
+            echo -e "${RED}✗ На сервере с ролью exit клиентские аккаунты недоступны${NC}" >&2
+            return 1
+            ;;
+    esac
+}
+
 initialize_server_links() {
     local tmp
 
@@ -1388,32 +1430,57 @@ EOF
 
 show_menu() {
     while true; do
+        local role
+        role=$(load_manager_state 2>/dev/null || true)
         clear_if_interactive
 		echo -e "${YELLOW}========== XRAY ${VERSION} MENU ==========${NC}"
 		echo ""
-        echo "1) Добавить пользователя"
-        echo "2) Удалить пользователя"
-        echo "3) Список пользователей"
-        echo "4) Статистика"
-        echo "5) Отправить конфиг в телеграм-бота"
-		echo "6) Сгенерировать QR для подключения"
-		echo "7) Перезапустить xray"
-		echo "8) Инициализация (первый запуск)"
-		echo "9) Прописать telegram token и userid"
+
+        if [ -z "$role" ]; then
+            echo -e "${YELLOW}Сервер ещё не инициализирован${NC}"
+            echo "8) Инициализация (первый запуск)"
+        else
+            echo "Роль сервера: $role"
+            echo ""
+            if [ "$role" = "standalone" ] || [ "$role" = "entry" ]; then
+                echo "1) Добавить пользователя"
+                echo "2) Удалить пользователя"
+                echo "3) Список пользователей"
+                echo "4) Статистика"
+                echo "5) Отправить конфиг в телеграм-бота"
+		        echo "6) Сгенерировать QR для подключения"
+                echo "9) Прописать telegram token и userid"
+            else
+                echo "4) Общая статистика"
+            fi
+		    echo "7) Перезапустить xray"
+        fi
         echo "0) Exit"
         echo ""
         read -r -p "Выберите действие: " choice
 
         case "$choice" in
-            1) add_client ; pause ;;
-            2) remove_client_by_uuid ; pause ;;
-            3) list_clients_table ; pause ;;
-            4) stats_menu ;;            
-            5) send_config_to_telegram ; pause ;;
-			6) qr_link_menu ; pause ;;
+            1)
+                [ "$role" = "standalone" ] || [ "$role" = "entry" ] || { echo -e "${RED}Недоступно для роли $role${NC}"; pause; continue; }
+                add_client ; pause ;;
+            2)
+                [ "$role" = "standalone" ] || [ "$role" = "entry" ] || { echo -e "${RED}Недоступно для роли $role${NC}"; pause; continue; }
+                remove_client_by_uuid ; pause ;;
+            3)
+                [ "$role" = "standalone" ] || [ "$role" = "entry" ] || { echo -e "${RED}Недоступно для роли $role${NC}"; pause; continue; }
+                list_clients_table ; pause ;;
+            4) stats_menu ;;
+            5)
+                [ "$role" = "standalone" ] || [ "$role" = "entry" ] || { echo -e "${RED}Недоступно для роли $role${NC}"; pause; continue; }
+                send_config_to_telegram ; pause ;;
+			6)
+                [ "$role" = "standalone" ] || [ "$role" = "entry" ] || { echo -e "${RED}Недоступно для роли $role${NC}"; pause; continue; }
+                qr_link_menu ; pause ;;
 			7) restart_xray ; pause ;;
-			8) gen_keys_and_config ; pause ;;
-			9) add_telegram_tokens ; pause ;;
+			8) [ -z "$role" ] && gen_keys_and_config ; pause ;;
+			9)
+                [ "$role" = "standalone" ] || [ "$role" = "entry" ] || { echo -e "${RED}Недоступно для роли $role${NC}"; pause; continue; }
+                add_telegram_tokens ; pause ;;
             0) exit 0 ;;
             *) echo -e "${RED}Неверный пункт меню${NC}" ; pause ;;
         esac
@@ -1429,24 +1496,31 @@ case "${1:-}" in
         gen_keys_and_config "${2:-}"
         ;;
     add)
+        require_client_role >/dev/null || exit 1
         add_client "${2:-}"
         ;;
     list)
+        require_client_role >/dev/null || exit 1
         list_clients_table
         ;;
     remove)
+        require_client_role >/dev/null || exit 1
         remove_client_by_uuid "${2:-}"
         ;;
     link)
+        require_client_role >/dev/null || exit 1
         generate_link "${2:-}" "${3:-}"
         ;;
     qr-link)
+        require_client_role >/dev/null || exit 1
         qr_link_menu
         ;;
     config)
+        require_client_role >/dev/null || exit 1
         show_user_config "${2:-}"
         ;;
     send-telegram)
+        require_client_role >/dev/null || exit 1
         send_config_to_telegram "${2:-}"
         ;;
     restart)
