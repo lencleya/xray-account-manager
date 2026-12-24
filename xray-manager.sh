@@ -866,7 +866,7 @@ add_client() {
     tmp=$(mktemp)
 
     #jq --arg id "$uuid" --arg name "$name" '.inbounds[0].settings.clients += [{"id": $id, "flow": "", "email": $name}]' "$CONFIG" > "$tmp" && mv "$tmp" "$CONFIG"
-    jq --arg id "$uuid" --arg name "$name" '.inbounds[0].settings.clients += [{"id": $id, "email": $name}]' "$CONFIG" > "$tmp" && mv "$tmp" "$CONFIG"
+    jq --arg id "$uuid" --arg name "$name" '.inbounds[0].settings.clients += [{"id": $id, "email": $name, "flow": "xtls-rprx-vision"}]' "$CONFIG" > "$tmp" && mv "$tmp" "$CONFIG"
 
     chmod 644 "$CONFIG"
 
@@ -1126,7 +1126,8 @@ generate_client_config() {
             "users": [
               {
                 "id": "${uuid}",
-                "encryption": "none"
+                "encryption": "none",
+                "flow": "xtls-rprx-vision"
               }
             ]
           }
