@@ -1133,7 +1133,7 @@ generate_client_config() {
         ]
       },
       "streamSettings": {
-        "network": "tcp",
+        "network": "raw",
         "security": "reality",
         "realitySettings": {
           "serverName": "${SNI}",
