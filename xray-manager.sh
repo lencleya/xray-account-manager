@@ -285,21 +285,50 @@ initialize_server_links() {
     }
 }
 
+validate_server_links_file() {
+    local file="$1"
+
+    jq -e '
+        .schema_version == 1 and
+        (.links | type == "array") and
+        (all(.links[];
+            (.type == "entry-to-exit") and
+            (.source_server | type == "string" and length > 0) and
+            (.target_server | type == "string" and length > 0) and
+            (.source_server != .target_server) and
+            (.remote_port | type == "number" and . > 0 and . < 65536) and
+            (.remote_uuid | type == "string" and length > 0)
+        )) and
+        (def outgoing($node): [.links[] | select(.source_server == $node) | .target_server];
+         def reaches($node; $target; $seen):
+            if $node == $target then true
+            elif ($seen | index($node)) != null then false
+            else any(outgoing($node)[]; reaches(.; $target; ($seen + [$node])))
+            end;
+         ([.links[] | .source_server] | unique) as $sources |
+         all($sources[]; . as $source | all(outgoing($source)[]; reaches(.; $source; [$source]) | not)))
+    ' "$file" >/dev/null 2>&1
+}
+
 save_server_link() {
     local link_type="$1"
-    local remote_address="$2"
-    local remote_port="$3"
-    local remote_uuid="$4"
-    local remote_public_key="$5"
-    local remote_short_id="$6"
-    local remote_server_name="$7"
-    local remote_fingerprint="$8"
+    local source_server="$2"
+    local target_server="$3"
+    local remote_address="$4"
+    local remote_port="$5"
+    local remote_uuid="$6"
+    local remote_public_key="$7"
+    local remote_short_id="$8"
+    local remote_server_name="$9"
+    local remote_fingerprint="${10}"
     local tmp
 
     initialize_server_links
     tmp=$(mktemp "${SERVER_LINKS_FILE}.tmp.XXXXXX") || error_exit "Не удалось создать временный файл связи"
     if ! jq \
         --arg link_type "$link_type" \
+        --arg source_server "$source_server" \
+        --arg target_server "$target_server" \
         --arg remote_address "$remote_address" \
         --argjson remote_port "$remote_port" \
         --arg remote_uuid "$remote_uuid" \
@@ -309,6 +338,8 @@ save_server_link() {
         --arg remote_fingerprint "$remote_fingerprint" \
         '.links = [ {
             type: $link_type,
+            source_server: $source_server,
+            target_server: $target_server,
             remote_address: $remote_address,
             remote_port: $remote_port,
             remote_uuid: $remote_uuid,
@@ -320,6 +351,10 @@ save_server_link() {
         rm -f "$tmp"
         error_exit "Не удалось сформировать связь между серверами"
     fi
+    if ! validate_server_links_file "$tmp"; then
+        rm -f "$tmp"
+        error_exit "Связь между серверами не прошла валидацию или образует цикл"
+    fi
     chmod 600 "$tmp"
     mv -f "$tmp" "$SERVER_LINKS_FILE" || {
         rm -f "$tmp"
@@ -330,9 +365,12 @@ save_server_link() {
 configure_entry_role() {
     local remote_address remote_port remote_uuid remote_public_key
     local remote_short_id remote_server_name remote_fingerprint
+    local local_server_name remote_node_name="$2"
     local tmp
 
     echo "Настройка связи Entry → Exit:"
+    local_server_name="$1"
+    read -r -p "Имя Exit: " remote_node_name
     read -r -p "Адрес Exit: " remote_address
     read -r -p "Порт Exit [443]: " remote_port
     remote_port="${remote_port:-443}"
@@ -348,6 +386,7 @@ configure_entry_role() {
     [ -n "$remote_uuid" ] || error_exit "UUID служебной связи не может быть пустым"
     [ -n "$remote_public_key" ] || error_exit "PublicKey Exit не может быть пустым"
     [ -n "$remote_short_id" ] || error_exit "ShortId Exit не может быть пустым"
+    [ -n "$remote_node_name" ] || error_exit "Имя Exit не может быть пустым"
     [[ "$remote_port" =~ ^[0-9]+$ ]] || error_exit "Порт Exit должен быть числом"
 
     tmp=$(mktemp "${CONFIG}.tmp.XXXXXX") || error_exit "Не удалось создать временный конфиг Entry"
@@ -384,17 +423,22 @@ configure_entry_role() {
         rm -f "$tmp"
         error_exit "Не удалось сохранить конфигурацию Entry"
     }
-    save_server_link "entry-to-exit" "$remote_address" "$remote_port" "$remote_uuid" \
-        "$remote_public_key" "$remote_short_id" "$remote_server_name" "$remote_fingerprint"
+    save_server_link "entry-to-exit" "$local_server_name" "$remote_node_name" \
+        "$remote_address" "$remote_port" "$remote_uuid" "$remote_public_key" \
+        "$remote_short_id" "$remote_server_name" "$remote_fingerprint"
 }
 
 configure_exit_role() {
     local peer_uuid
+    local local_server_name="$1"
+    local remote_node_name
     local tmp
 
     echo "Настройка входящей связи Entry → Exit:"
+    read -r -p "Имя Entry: " remote_node_name
     read -r -p "UUID служебной связи Entry: " peer_uuid
     [ -n "$peer_uuid" ] || error_exit "UUID служебной связи не может быть пустым"
+    [ -n "$remote_node_name" ] || error_exit "Имя Entry не может быть пустым"
 
     tmp=$(mktemp "${CONFIG}.tmp.XXXXXX") || error_exit "Не удалось создать временный конфиг Exit"
     if ! jq --arg id "$peer_uuid" \
@@ -409,14 +453,15 @@ configure_exit_role() {
         error_exit "Не удалось сохранить конфигурацию Exit"
     }
     initialize_server_links
-    save_server_link "entry-to-exit" "" 0 "$peer_uuid" "" "" "" ""
+    save_server_link "entry-to-exit" "$remote_node_name" "$local_server_name" \
+        "" 443 "$peer_uuid" "" "" "" ""
 }
 
 configure_role() {
     case "$1" in
         standalone) ;;
-        entry) configure_entry_role ;;
-        exit) configure_exit_role ;;
+        entry) configure_entry_role "$2" ;;
+        exit) configure_exit_role "$2" ;;
         *) error_exit "Неизвестная роль сервера: $1" ;;
     esac
 }
@@ -591,7 +636,7 @@ EOF
 }
 EOF
 
-    configure_role "$role"
+    configure_role "$role" "$server_name"
     restart_xray
 
     save_manager_state "$role" "$server_name"
