@@ -1,6 +1,6 @@
 ﻿#!/bin/bash
 
-VERSION="0.58"
+VERSION="0.59"
 CONFIG_DIR="/usr/local/etc/xray"
 CONFIG="/usr/local/etc/xray/config.json"
 KEY_FILE="/usr/local/etc/xray/reality.key"
@@ -11,6 +11,7 @@ SERVICE="xray"
 CLIENT_DIR="/usr/local/etc/xray/clients"
 
 TELEGRAM_CONFIG="/usr/local/etc/xray/telegram.conf"
+TELEGRAM_PROXY_PORT=40809
 
 PORT=443
 
@@ -74,6 +75,20 @@ clear_if_interactive() {
     if [ -t 1 ]; then
         clear
     fi
+}
+
+print_manager_header() {
+    local role="not-initialized"
+    local server_name="-"
+
+    if [ -f "$STATE_FILE" ] && command -v jq >/dev/null 2>&1; then
+        role=$(jq -r '.role // empty' "$STATE_FILE" 2>/dev/null)
+        server_name=$(jq -r '.server_name // empty' "$STATE_FILE" 2>/dev/null)
+        role="${role:-unknown}"
+        server_name="${server_name:--}"
+    fi
+
+    echo -e "${YELLOW}========== ${role} [${server_name}] v${VERSION} ==========${NC}"
 }
 
 require_cmd() {
@@ -159,6 +174,11 @@ restart_xray() {
 }
 
 confirm_apply_config() {
+    if ! test_xray_config; then
+        echo -e "${RED}✗ Конфигурация не применена: сначала исправьте ошибки Xray${NC}"
+        return 1
+    fi
+
     if [ "${XRAY_MANAGER_AUTO_APPLY:-0}" = "1" ]; then
         restart_xray
         return
@@ -170,11 +190,15 @@ confirm_apply_config() {
         return 0
     fi
 
-    read -r -p "Применить конфигурацию и перезапустить Xray? [y/N]: " answer
+    read -r -p "Применить конфигурацию и перезапустить Xray? [Y/n]: " answer
     case "$answer" in
-        [Yy]|[Yy][Ee][Ss]) restart_xray ;;
-        *)
+        ""|[Yy]|[Yy][Ee][Ss]) restart_xray ;;
+        [Nn]|[Nn][Oo])
             echo -e "${YELLOW}Конфигурация сохранена без перезапуска Xray.${NC}"
+            echo "Для применения выполните: $0 restart"
+            ;;
+        *)
+            echo -e "${YELLOW}Неизвестный ответ. Конфигурация сохранена без перезапуска Xray.${NC}"
             echo "Для применения выполните: $0 restart"
             ;;
     esac
@@ -204,6 +228,39 @@ check_config() {
     if [ -z "$pk" ]; then
         error_exit "В конфиге не найден privateKey"
     fi
+}
+
+ensure_telegram_proxy_inbound() {
+    check_config
+
+    if jq -e --arg tag "telegram-socks" \
+        '.inbounds[]? | select(.tag == $tag)' "$CONFIG" >/dev/null 2>&1; then
+        return 0
+    fi
+
+    local tmp
+    tmp=$(mktemp "${CONFIG}.tmp.XXXXXX") || error_exit "Не удалось создать временный конфиг для Telegram-прокси"
+    if ! jq --arg tag "telegram-socks" --argjson port "$TELEGRAM_PROXY_PORT" \
+        '.inbounds += [{
+            listen: "127.0.0.1",
+            port: $port,
+            protocol: "socks",
+            settings: {auth: "noauth", udp: false},
+            tag: $tag
+        }]' "$CONFIG" > "$tmp"; then
+        rm -f "$tmp"
+        error_exit "Не удалось добавить локальный SOCKS-прокси для Telegram"
+    fi
+
+    chmod 644 "$tmp"
+    mv -f "$tmp" "$CONFIG" || {
+        rm -f "$tmp"
+        error_exit "Не удалось сохранить конфиг с локальным SOCKS-прокси"
+    }
+
+    echo -e "${YELLOW}Локальный SOCKS-прокси для Telegram добавлен: 127.0.0.1:${TELEGRAM_PROXY_PORT}${NC}"
+    echo "Для применения конфигурации выполните: $0 restart"
+    return 10
 }
 
 is_empty_xray_config() {
@@ -550,7 +607,7 @@ gen_keys_and_config() {
 	
 	clear_if_interactive
 	
-	echo -e "${YELLOW}========== XRAY ${VERSION} MENU ==========${NC}"
+	print_manager_header
 	echo ""
     echo -e "${YELLOW}🔐 Генерация Reality ключей...${NC}"
      
@@ -661,6 +718,13 @@ EOF
       "protocol": "dokodemo-door",
       "settings": { "address": "127.0.0.1" },
       "tag": "api"
+    },
+    {
+      "listen": "127.0.0.1",
+      "port": ${TELEGRAM_PROXY_PORT},
+      "protocol": "socks",
+      "settings": { "auth": "noauth", "udp": false },
+      "tag": "telegram-socks"
     }
   ],
   "outbounds": [
@@ -725,7 +789,7 @@ list_clients_table() {
 	
 	clear_if_interactive
 	
-	echo -e "${YELLOW}========== XRAY ${VERSION} MENU ==========${NC}"
+	print_manager_header
 	echo ""
     echo "Список пользователей"
     echo ""    
@@ -848,7 +912,7 @@ add_client() {
 	
 	clear_if_interactive
 	
-	echo -e "${YELLOW}========== XRAY ${VERSION} MENU ==========${NC}"
+	print_manager_header
 	echo ""
     echo "Создание нового пользователя:"
     echo ""    
@@ -915,7 +979,7 @@ remove_client_by_uuid() {
 	
 	clear_if_interactive
 	
-	echo -e "${YELLOW}========== XRAY ${VERSION} MENU ==========${NC}"
+	print_manager_header
 	echo ""
     echo "Удаление пользователя:"
     echo ""    
@@ -996,7 +1060,7 @@ qr_link_menu() {
 	
 	clear_if_interactive
 	
-	echo -e "${YELLOW}========== XRAY ${VERSION} MENU ==========${NC}"
+	print_manager_header
 	echo ""
     echo "Сгенерировать QR-код и ссылку для подключения:"
     echo ""    
@@ -1049,7 +1113,7 @@ send_config_to_telegram() {
 	
 	#clear_if_interactive
 	
-	echo -e "${YELLOW}========== XRAY ${VERSION} MENU ==========${NC}"
+	print_manager_header
 	echo ""
     echo "Отправка конфига в телеграм-бота:"
     echo ""    
@@ -1073,6 +1137,16 @@ send_config_to_telegram() {
     local file="$CLIENT_DIR/${name}.json"
     if [ ! -f "$file" ]; then
         echo -e "${YELLOW}⚠ Конфиг не найден: $file${NC}"
+        return 1
+    fi
+
+    ensure_telegram_proxy_inbound
+    local proxy_status=$?
+    if [ "$proxy_status" -eq 10 ]; then
+        echo -e "${YELLOW}⚠ Локальный Telegram-прокси добавлен, но Xray ещё не перезапущен.${NC}"
+        echo "Выполните: $0 restart, затем повторите отправку."
+        return 1
+    elif [ "$proxy_status" -ne 0 ]; then
         return 1
     fi
 
@@ -1503,6 +1577,175 @@ show_entry_connection_settings() {
     echo "Fingerprint используется на Entry; значение chrome можно оставить."
 }
 
+mask_link_value() {
+    local value="$1"
+    local length=${#value}
+
+    if [ -z "$value" ] || [ "$value" = "null" ]; then
+        echo "-"
+    elif [ "$length" -le 8 ]; then
+        echo "****"
+    else
+        echo "${value:0:4}...${value: -4}"
+    fi
+}
+
+show_server_link_status() {
+    local role
+    local server_name
+    local link
+    local remote_address
+    local remote_port
+    local remote_uuid
+    local remote_server_name
+    local remote_fingerprint
+    local remote_public_key
+    local remote_short_id
+
+    role=$(require_manager_role) || return 1
+    check_config
+    require_cmd jq
+
+    server_name=$(jq -r '.server_name' "$STATE_FILE")
+    echo "Роль: $role"
+    echo "Имя сервера: $server_name"
+
+    if [ "$role" = "standalone" ]; then
+        echo "Связь Entry → Exit: не настроена"
+        echo "Исходящий трафик: direct"
+        return 0
+    fi
+
+    if [ ! -f "$SERVER_LINKS_FILE" ]; then
+        echo -e "${RED}✗ Файл связей не найден: $SERVER_LINKS_FILE${NC}"
+        return 1
+    fi
+    if ! validate_server_links_file "$SERVER_LINKS_FILE"; then
+        echo -e "${RED}✗ Файл связей повреждён или не прошёл проверку${NC}"
+        return 1
+    fi
+
+    if [ "$role" = "entry" ]; then
+        link=$(jq -c --arg name "$server_name" \
+            '.links[]? | select(.type == "entry-to-exit" and .source_server == $name)' \
+            "$SERVER_LINKS_FILE" | head -n 1)
+    else
+        link=$(jq -c --arg name "$server_name" \
+            '.links[]? | select(.type == "entry-to-exit" and .target_server == $name)' \
+            "$SERVER_LINKS_FILE" | head -n 1)
+    fi
+
+    if [ -z "$link" ]; then
+        echo -e "${RED}✗ Связь Entry → Exit для этого сервера не найдена${NC}"
+        return 1
+    fi
+
+    remote_address=$(jq -r '.remote_address // "-"' <<< "$link")
+    remote_port=$(jq -r '.remote_port // "-"' <<< "$link")
+    remote_uuid=$(jq -r '.remote_uuid // "-"' <<< "$link")
+    remote_server_name=$(jq -r '.remote_server_name // "-"' <<< "$link")
+    remote_fingerprint=$(jq -r '.remote_fingerprint // "-"' <<< "$link")
+    remote_public_key=$(jq -r '.remote_public_key // "-"' <<< "$link")
+    remote_short_id=$(jq -r '.remote_short_id // "-"' <<< "$link")
+
+    echo "Тип связи: entry-to-exit"
+    echo "Удалённый сервер: $remote_address:$remote_port"
+    echo "UUID связи: $(mask_link_value "$remote_uuid")"
+    echo "PublicKey: $(mask_link_value "$remote_public_key")"
+    echo "ShortId: $(mask_link_value "$remote_short_id")"
+    echo "SNI: $remote_server_name"
+    echo "Fingerprint: $remote_fingerprint"
+
+    if [ "$role" = "entry" ]; then
+        if jq -e '.outbounds[]? | select(.tag == "to-foreign" and .protocol == "vless")' \
+            "$CONFIG" >/dev/null 2>&1; then
+            echo -e "${GREEN}✓ outbound to-foreign найден${NC}"
+        else
+            echo -e "${RED}✗ outbound to-foreign не найден${NC}"
+            return 1
+        fi
+
+        if jq -e '.routing.rules[]? | select(.outboundTag == "to-foreign")' \
+            "$CONFIG" >/dev/null 2>&1; then
+            echo -e "${GREEN}✓ правило маршрутизации на to-foreign найдено${NC}"
+        else
+            echo -e "${RED}✗ правило маршрутизации на to-foreign не найдено${NC}"
+            return 1
+        fi
+    else
+        if jq -e '.inbounds[0].settings.clients[]? | select(.email == "__server_link__entry")' \
+            "$CONFIG" >/dev/null 2>&1; then
+            echo -e "${GREEN}✓ служебный пользователь Entry найден${NC}"
+        else
+            echo -e "${RED}✗ служебный пользователь Entry не найден${NC}"
+            return 1
+        fi
+    fi
+}
+
+test_xray_config() {
+    check_config
+
+    if ! command -v "$XRAY_BIN" >/dev/null 2>&1 && [ ! -x "$XRAY_BIN" ]; then
+        echo -e "${RED}✗ Команда '$XRAY_BIN' не найдена${NC}"
+        return 1
+    fi
+
+    local output
+    if output=$("$XRAY_BIN" run -test -config "$CONFIG" 2>&1); then
+        echo -e "${GREEN}✓ Конфигурация Xray корректна${NC}"
+        [ -n "$output" ] && echo "$output"
+        return 0
+    fi
+
+    echo -e "${RED}✗ Проверка конфигурации Xray не пройдена${NC}"
+    [ -n "$output" ] && echo "$output"
+    return 1
+}
+
+check_entry_exit_link() {
+    local role
+    local proxy_status
+    local http_code
+    local proxy_url="socks5h://127.0.0.1:${TELEGRAM_PROXY_PORT}"
+
+    role=$(require_manager_role) || return 1
+    show_server_link_status || return 1
+    test_xray_config || return 1
+
+    if [ "$role" != "entry" ]; then
+        echo "Активную сетевую проверку нужно запускать на Entry-сервере."
+        return 0
+    fi
+
+    ensure_telegram_proxy_inbound
+    proxy_status=$?
+    if [ "$proxy_status" -eq 10 ]; then
+        echo -e "${YELLOW}⚠ Локальный SOCKS-inbound добавлен, но Xray ещё не перезапущен.${NC}"
+        echo "Выполните: $0 restart, затем повторите проверку."
+        return 1
+    elif [ "$proxy_status" -ne 0 ]; then
+        return 1
+    fi
+
+    if ! systemctl is-active --quiet "$SERVICE"; then
+        echo -e "${RED}✗ Сервис Xray не активен${NC}"
+        return 1
+    fi
+
+    echo "Проверка выхода Entry → Exit → telegram.org..."
+    http_code=$(curl --proxy "$proxy_url" --connect-timeout 10 --max-time 20 \
+        -sS -o /dev/null -w '%{http_code}' https://telegram.org 2>/dev/null) || http_code="000"
+
+    if [[ "$http_code" =~ ^[1-5][0-9]{2}$ ]]; then
+        echo -e "${GREEN}✓ Соединение через Exit работает (HTTP $http_code)${NC}"
+        return 0
+    fi
+
+    echo -e "${RED}✗ Не удалось пройти через Entry → Exit (HTTP $http_code)${NC}"
+    return 1
+}
+
 # =========================
 # Telegram
 # =========================
@@ -1513,6 +1756,8 @@ load_telegram_config() {
     fi
 
     source "$TELEGRAM_CONFIG"
+
+    TELEGRAM_PROXY="${TELEGRAM_PROXY:-socks5h://127.0.0.1:${TELEGRAM_PROXY_PORT}}"
 
     if [[ -z "${TELEGRAM_TOKEN:-}" || -z "${TELEGRAM_CHAT:-}" ]]; then
         echo -e "${YELLOW}⚠ TELEGRAM_TOKEN или TELEGRAM_CHAT пустые${NC}"
@@ -1533,7 +1778,10 @@ send_telegram_message() {
     load_telegram_config || return 1
     require_cmd curl
 
-    curl -sS -X POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" \
+    local curl_args=(-sS -f)
+    [ -n "$TELEGRAM_PROXY" ] && curl_args+=(--proxy "$TELEGRAM_PROXY")
+
+    curl "${curl_args[@]}" -X POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" \
         -d "chat_id=${TELEGRAM_CHAT}" \
         --data-urlencode "text=${text}" >/dev/null
 
@@ -1550,14 +1798,17 @@ send_telegram_file() {
 
     load_telegram_config || return 1
     require_cmd curl
+
+    local curl_args=(-sS -f)
+    [ -n "$TELEGRAM_PROXY" ] && curl_args+=(--proxy "$TELEGRAM_PROXY")
 	
     if [ -n "$caption" ]; then
-        curl -sS -X POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendDocument" \
+        curl "${curl_args[@]}" -X POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendDocument" \
             -F "chat_id=${TELEGRAM_CHAT}" \
             -F "document=@${file_path}" \
             -F "caption=${caption}" >/dev/null
     else
-        curl -sS -X POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendDocument" \
+        curl "${curl_args[@]}" -X POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendDocument" \
             -F "chat_id=${TELEGRAM_CHAT}" \
             -F "document=@${file_path}" >/dev/null
     fi
@@ -1720,7 +1971,7 @@ show_user_stats() {
 add_telegram_tokens() {
     clear_if_interactive
 
-    echo -e "${YELLOW}========== XRAY ${VERSION} MENU ==========${NC}"
+    print_manager_header
     echo ""
     echo "Настройка Telegram бота:"
     echo ""
@@ -1743,9 +1994,14 @@ add_telegram_tokens() {
 bash -c "cat > $TELEGRAM_CONFIG" <<EOF
 TELEGRAM_TOKEN="$token"
 TELEGRAM_CHAT="$chat_id"
+TELEGRAM_PROXY="socks5h://127.0.0.1:${TELEGRAM_PROXY_PORT}"
 EOF
 
     chmod 644 "$TELEGRAM_CONFIG"
+
+    ensure_telegram_proxy_inbound || {
+        [ "$?" -eq 10 ] && confirm_apply_config
+    }
 
     success_message "Данные Telegram успешно сохранены в $TELEGRAM_CONFIG"    
 }
@@ -1759,14 +2015,14 @@ show_menu() {
         local role
         role=$(load_manager_state 2>/dev/null || true)
         clear_if_interactive
-		echo -e "${YELLOW}========== XRAY ${VERSION} MENU ==========${NC}"
+		print_manager_header
 		echo ""
 
         if [ -z "$role" ]; then
             echo -e "${YELLOW}Сервер ещё не инициализирован${NC}"
             echo "8) Инициализация (первый запуск)"
         else
-            echo "Роль сервера: $role"
+            #echo "Роль сервера: $role"
             echo ""
             if [ "$role" = "standalone" ] || [ "$role" = "entry" ]; then
                 echo "1) Добавить пользователя"
@@ -1775,13 +2031,18 @@ show_menu() {
                 echo "4) Статистика"
                 echo "5) Отправить конфиг в телеграм-бота"
 		        echo "6) Сгенерировать QR для подключения"
-                echo "9) Прописать telegram token и userid"
-                echo "10) Перегенерировать профиль клиента"
             else
                 echo "4) Общая статистика"
                 echo "6) Настройки для подключения Entry сервера"
             fi
 		    echo "7) Перезапустить xray"
+		    echo "8) Проверить конфигурацию Xray"
+		    if [ "$role" = "standalone" ] || [ "$role" = "entry" ]; then
+                echo "9) Прописать telegram token и userid"
+                echo "10) Перегенерировать профиль клиента"
+            fi
+		    echo "11) Показать состояние связи Entry/Exit"
+		    echo "12) Проверить связь Entry/Exit"
         fi
         echo "0) Exit"
         echo ""
@@ -1809,13 +2070,21 @@ show_menu() {
                 fi
 				;;
 			7) restart_xray ; pause ;;
-			8) [ -z "$role" ] && gen_keys_and_config ; pause ;;
+			8)
+                if [ -z "$role" ]; then
+                    gen_keys_and_config
+                else
+                    test_xray_config
+                fi
+                pause ;;
 			9)
                 [ "$role" = "standalone" ] || [ "$role" = "entry" ] || { echo -e "${RED}Недоступно для роли $role${NC}"; pause; continue; }
                 add_telegram_tokens ; pause ;;
 			10)
                 [ "$role" = "standalone" ] || [ "$role" = "entry" ] || { echo -e "${RED}Недоступно для роли $role${NC}"; pause; continue; }
                 regenerate_client_config ; pause ;;
+			11) show_server_link_status ; pause ;;
+			12) check_entry_exit_link ; pause ;;
             0) exit 0 ;;
             *) echo -e "${RED}Неверный пункт меню${NC}" ; pause ;;
         esac
@@ -1865,6 +2134,15 @@ case "${1:-}" in
         require_client_role >/dev/null || exit 1
         send_config_to_telegram "${2:-}"
         ;;
+    test-config)
+        test_xray_config
+        ;;
+    link-status)
+        show_server_link_status
+        ;;
+    link-check)
+        check_entry_exit_link
+        ;;
     restart)
         restart_xray
         ;;
@@ -1875,6 +2153,6 @@ case "${1:-}" in
         show_menu
         ;;
     *)
-        echo "Использование: $0 [init [standalone|entry|exit]|add <name>|list|remove <uuid>|link <uuid> <name>|qr-link|config <name>|regenerate <name> [masked|plain]|entry-settings|send-telegram <name>|restart|stat]"
+        echo "Использование: $0 [init [standalone|entry|exit]|add <name>|list|remove <uuid>|link <uuid> <name>|qr-link|config <name>|regenerate <name> [masked|plain]|entry-settings|send-telegram <name>|test-config|link-status|link-check|restart|stat]"
         ;;
 esac
