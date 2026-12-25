@@ -92,6 +92,31 @@ install_if_missing() {
     fi
 }
 
+prepare_xray_log_permissions() {
+    local service_user
+    local service_group
+
+    service_user=$(systemctl show xray -p User --value 2>/dev/null || true)
+    service_group=$(systemctl show xray -p Group --value 2>/dev/null || true)
+
+    if [ -z "$service_user" ] || ! id "$service_user" >/dev/null 2>&1; then
+        service_user="root"
+    fi
+
+    if [ -z "$service_group" ] || ! getent group "$service_group" >/dev/null 2>&1; then
+        service_group="$service_user"
+    fi
+
+    mkdir -p "$XRAY_LOG_DIR"
+    touch "$XRAY_LOG_DIR/access.log" "$XRAY_LOG_DIR/error.log"
+    chown "$service_user:$service_group" "$XRAY_LOG_DIR"
+    chown "$service_user:$service_group" "$XRAY_LOG_DIR/access.log" "$XRAY_LOG_DIR/error.log"
+    chmod 755 "$XRAY_LOG_DIR"
+    chmod 644 "$XRAY_LOG_DIR/access.log" "$XRAY_LOG_DIR/error.log"
+
+    echo "Каталог логов Xray подготовлен: $XRAY_LOG_DIR ($service_user:$service_group)"
+}
+
 
 echo "Установка Xray Manager ";
 echo ""
@@ -138,6 +163,10 @@ for dir in "$CONFIG_DIR" "$CLIENT_DIR" "$XRAY_LOG_DIR"; do
         fi
     fi
 done
+echo ""
+
+echo "=== Подготовка прав на логи Xray ==="
+prepare_xray_log_permissions
 echo ""
 
 # =========================
